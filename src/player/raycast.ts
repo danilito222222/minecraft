@@ -1,4 +1,4 @@
-import type { Block } from '../world/blocks'
+import { Block, type Block as BlockType } from '../world/blocks'
 
 /**
  * Voxel DDA raycast (Amanatides & Woo). Returns the first non-air block's
@@ -19,6 +19,18 @@ export interface RaycastHit {
 }
 
 export type GetBlock = (x: number, y: number, z: number) => Block
+
+/**
+ * Aiming filter: the crosshair passes through water (and only water) so
+ * blocks behind and beneath it are reachable. Every other block — including
+ * flowers — stays a valid target.
+ */
+export function aimTarget(getBlock: GetBlock): GetBlock {
+  return (x, y, z) => {
+    const b: BlockType = getBlock(x, y, z)
+    return b === Block.Water ? Block.Air : b
+  }
+}
 
 export function raycastVoxels(
   ox: number,

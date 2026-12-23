@@ -5,7 +5,7 @@ import { CHUNK_SIZE, SEA_LEVEL } from './world/chunk'
 import { World } from './world/world'
 import { buildAtlas } from './render/atlas'
 import { ChunkRenderer } from './render/chunkRenderer'
-import { PlayerController } from './player/controller'
+import { PlayerController, BASE_FOV, CAMERA_FAR } from './player/controller'
 import { SoundEngine } from './audio/sound'
 import { Atmosphere } from './atmosphere/atmosphere'
 import { DAY_LENGTH_SEC, clockString } from './atmosphere/dayNight'
@@ -37,6 +37,14 @@ class Game {
   private chunkRenderer: ChunkRenderer | null = null
   private controller: PlayerController | null = null
   private highlight: THREE.LineSegments
+  // persistent preview camera for the start-screen flyby (and any frame
+  // before the player controller exists); never allocated per frame
+  private previewCamera = new THREE.PerspectiveCamera(
+    BASE_FOV,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    CAMERA_FAR
+  )
 
   private timeOfDay = 0.08 // just after sunrise
   private playing = false
@@ -76,11 +84,23 @@ class Game {
     this.highlight.visible = false
     this.scene.add(this.highlight)
 
+    // projection must track the window regardless of game state — the
+    // start screen renders through previewCamera before any controller exists
+    const syncProjection = (): void => {
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight)
+      this.previewCamera.aspect = aspect
+      this.previewCamera.updateProjectionMatrix()
+      this.controller?.updateAspect(aspect)
+    }
+
     window.addEventListener('resize', () => {
       renderer.setSize(window.innerWidth, window.innerHeight)
-      if (this.controller) {
-        this.controller.camera.aspect = window.innerWidth / window.innerHeight
-        this.controller.camera.updateProjectionMatrix()
+      syncProjection()
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        renderer.setSize(window.innerWidth, window.innerHeight)
+        syncProjection()
       }
     })
 
@@ -261,11 +281,13 @@ class Game {
           const chunk = this.world.getChunk(cx, cz)
           if (!chunk) continue
           const queued = this.remeshQueue.delete(`${cx},${cz}`)
-          if (queued || !this.isMeshed(cx, cz)) {
+          // chunk.dirty means the block data changed but no mesh was built yet
+          if (queued || chunk.dirty || !this.isMeshed(cx, cz)) {
             const t0 = performance.now()
             this.chunkRenderer.rebuild(chunk)
             this.lastMeshMs = performance.now() - t0
             this.meshedKeys.add(`${cx},${cz}`)
+            chunk.dirty = false
             meshed++
             if (meshed >= budget) return meshed
           }
@@ -291,7 +313,7 @@ class Game {
     const world = this.world
     const controller = this.controller
     if (!world || !controller || !this.chunkRenderer) {
-      this.renderer.render(this.scene, new THREE.PerspectiveCamera())
+      this.renderer.render(this.scene, this.previewCamera)
       return
     }
 

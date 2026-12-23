@@ -8,7 +8,7 @@ import { Simplex, mulberry32 } from '../world/noise'
  * directional lights with a PCF shadow map that follows the player.
  */
 
-const SKY_RADIUS = 400
+const SKY_RADIUS = 480 // keeps the dome beyond the far plane ratio of the widened view
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vWorldDir;
@@ -57,8 +57,8 @@ export class Atmosphere {
     private readonly scene: THREE.Scene,
     shadowMapSize = 2048
   ) {
-    // fog
-    this.fog = new THREE.FogExp2(0x88aacc, 0.012)
+    // fog — halved density so the horizon of the wider render radius stays visible
+    this.fog = new THREE.FogExp2(0x88aacc, 0.006)
     this.scene.fog = this.fog
 
     // lights
@@ -151,7 +151,7 @@ export class Atmosphere {
 
     // cloud layer: noise-textured plane drifting at y=110
     this.clouds = new THREE.Mesh(
-      new THREE.PlaneGeometry(1200, 1200),
+      new THREE.PlaneGeometry(1440, 1440),
       new THREE.MeshBasicMaterial({
         map: makeCloudTexture(),
         transparent: true,

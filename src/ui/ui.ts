@@ -15,10 +15,50 @@ export interface UICallbacks {
 }
 
 export interface Settings {
-  renderRadius: number // 2..8
+  renderRadius: number // 2..12
   volume: number // 0..1
   mouseSensitivity: number // 0.5..2
   fogEnabled: boolean
+}
+
+/** Saved settings survive reloads — a new default never clobbers them. */
+const SETTINGS_STORE_KEY = 'voxelcraft-settings'
+const RADIUS_MIN = 2
+const RADIUS_MAX = 12
+const DEFAULT_SETTINGS: Settings = {
+  renderRadius: 6,
+  volume: 0.6,
+  mouseSensitivity: 1,
+  fogEnabled: true
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORE_KEY)
+    if (raw === null) return { ...DEFAULT_SETTINGS }
+    const saved = JSON.parse(raw) as Partial<Settings>
+    return {
+      renderRadius: clamp(Number(saved.renderRadius ?? DEFAULT_SETTINGS.renderRadius), RADIUS_MIN, RADIUS_MAX),
+      volume: clamp(Number(saved.volume ?? DEFAULT_SETTINGS.volume), 0, 1),
+      mouseSensitivity: clamp(Number(saved.mouseSensitivity ?? DEFAULT_SETTINGS.mouseSensitivity), 0.5, 2),
+      fogEnabled: typeof saved.fogEnabled === 'boolean' ? saved.fogEnabled : DEFAULT_SETTINGS.fogEnabled
+    }
+  } catch (err) {
+    console.warn('Failed to load settings:', err)
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+function saveSettings(s: Settings): void {
+  try {
+    localStorage.setItem(SETTINGS_STORE_KEY, JSON.stringify(s))
+  } catch (err) {
+    console.warn('Failed to save settings:', err)
+  }
 }
 
 export interface F3Stats {
@@ -34,7 +74,7 @@ export interface F3Stats {
 
 export class GameUI {
   private selectedSlot = 1
-  private settings: Settings = { renderRadius: 4, volume: 0.6, mouseSensitivity: 1, fogEnabled: true }
+  private settings: Settings = loadSettings()
   private callbacks: UICallbacks
 
   private readonly root: HTMLDivElement
@@ -201,6 +241,12 @@ export class GameUI {
     return { ...this.settings }
   }
 
+  /** Persist and notify after any settings control changes. */
+  private commitSettings(): void {
+    saveSettings(this.settings)
+    this.callbacks.onSettingsChanged(this.getSettings())
+  }
+
   private buildSettings(): HTMLElement {
     const box = this.el('div', 'settings-box')
     const radiusLabel = this.el('label', 'settings-label')
@@ -208,7 +254,7 @@ export class GameUI {
     const radius = document.createElement('input')
     radius.type = 'range'
     radius.min = '2'
-    radius.max = '8'
+    radius.max = String(RADIUS_MAX)
     radius.step = '1'
     radius.value = String(this.settings.renderRadius)
     const radiusVal = this.el('span', 'settings-value')
@@ -216,7 +262,7 @@ export class GameUI {
     radius.addEventListener('input', () => {
       this.settings.renderRadius = Number(radius.value)
       radiusVal.textContent = radius.value
-      this.callbacks.onSettingsChanged(this.getSettings())
+      this.commitSettings()
     })
 
     const volLabel = this.el('label', 'settings-label')
@@ -232,7 +278,7 @@ export class GameUI {
     vol.addEventListener('input', () => {
       this.settings.volume = Number(vol.value)
       volVal.textContent = String(this.settings.volume)
-      this.callbacks.onSettingsChanged(this.getSettings())
+      this.commitSettings()
     })
 
     const sensLabel = this.el('label', 'settings-label')
@@ -248,7 +294,7 @@ export class GameUI {
     sens.addEventListener('input', () => {
       this.settings.mouseSensitivity = Number(sens.value)
       sensVal.textContent = String(this.settings.mouseSensitivity)
-      this.callbacks.onSettingsChanged(this.getSettings())
+      this.commitSettings()
     })
 
     const fogLabel = this.el('label', 'settings-label')
@@ -258,7 +304,7 @@ export class GameUI {
     fog.checked = this.settings.fogEnabled
     fog.addEventListener('change', () => {
       this.settings.fogEnabled = fog.checked
-      this.callbacks.onSettingsChanged(this.getSettings())
+      this.commitSettings()
     })
 
     for (const [label, control] of [

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Block, BLOCKS, isSolid } from '../world/blocks'
 import type { World } from '../world/world'
 import { moveWithCollisions, PHYSICS_CONSTANTS, type PhysicsBody, type Vec3 } from './physics'
-import { raycastVoxels, type RaycastHit } from './raycast'
+import { raycastVoxels, aimTarget, type RaycastHit } from './raycast'
 
 /**
  * First-person controller: Pointer Lock mouse look, WASD, jump/sprint,
@@ -20,6 +20,35 @@ export interface ControllerCallbacks {
 const EYE_HEIGHT = 1.62
 const REACH = 6
 
+/** Base vertical FOV — comfortable framing on 16:9 and narrower. */
+export const BASE_FOV = 65
+/** Aspect the base vertical FOV is tuned for. */
+export const BASE_ASPECT = 16 / 9
+/** Projection plane distance: sees the full render radius without clipping. */
+export const CAMERA_FAR = 1200
+
+/**
+ * True when a fresh (non-autorepeat) Space press lands within
+ * DOUBLE_TAP_WINDOW_SEC of the previous fresh press — the classic
+ * double-tap that toggles creative flight. Autorepeat events never toggle.
+ */
+export const DOUBLE_TAP_WINDOW_SEC = 0.3
+export function shouldToggleFlight(now: number, lastFreshPress: number, isRepeat: boolean): boolean {
+  if (isRepeat) return false
+  return lastFreshPress >= 0 && now - lastFreshPress < DOUBLE_TAP_WINDOW_SEC
+}
+
+/**
+ * Vertical FOV for a window aspect: BASE_FOV up to 16:9, then derived from a
+ * fixed horizontal FOV so ultrawide screens gain horizontal view instead of a
+ * stretched vertical one.
+ */
+export function verticalFov(aspect: number): number {
+  if (aspect <= BASE_ASPECT) return BASE_FOV
+  const halfH = Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) * BASE_ASPECT)
+  return (2 * Math.atan(Math.tan(halfH) / aspect) * 180) / Math.PI
+}
+
 export class PlayerController {
   readonly camera: THREE.PerspectiveCamera
   readonly body: PhysicsBody
@@ -29,7 +58,7 @@ export class PlayerController {
   private pitch = 0
   private keys = new Set<string>()
   private flying = false
-  private lastSpaceTime = 0
+  private lastSpaceTime = -Infinity // time of the last fresh (non-repeat) press
   private wasOnGround = false
   private stepDistance = 0
   private mouseDown: { left: boolean; right: boolean } = { left: false, right: false }
@@ -42,7 +71,7 @@ export class PlayerController {
     private readonly canvas: HTMLElement,
     private readonly callbacks: ControllerCallbacks
   ) {
-    this.camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1000)
+    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, CAMERA_FAR)
     this.body = {
       pos: { x: 0.5, y: 80, z: 0.5 },
       vel: { x: 0, y: 0, z: 0 },
@@ -66,6 +95,13 @@ export class PlayerController {
 
   setSensitivity(value: number): void {
     this.sensitivity = value
+  }
+
+  /** Re-derive the projection for a window size (resize, visibilitychange). */
+  updateAspect(aspect: number): void {
+    this.camera.aspect = aspect
+    this.camera.fov = verticalFov(aspect)
+    this.camera.updateProjectionMatrix()
   }
 
   selectBlock(b: Block): void {
@@ -118,12 +154,14 @@ export class PlayerController {
     this.keys.add(e.code)
     if (e.code === 'Space') {
       const now = performance.now() / 1000
-      if (now - this.lastSpaceTime < 0.3) {
+      // only a genuine double press toggles flight — OS autorepeat of a
+      // held Space must keep acting as a jump, never switch modes
+      if (shouldToggleFlight(now, this.lastSpaceTime, e.repeat)) {
         this.flying = !this.flying
         this.body.vel.y = 0
         this.callbacks.onFlyToggle(this.flying)
       }
-      this.lastSpaceTime = now
+      if (!e.repeat) this.lastSpaceTime = now
       e.preventDefault()
     }
   }
@@ -138,7 +176,7 @@ export class PlayerController {
       eye.z,
       dir.x, dir.y, dir.z,
       REACH,
-      (x, y, z) => this.world.getBlock(x, y, z)
+      aimTarget((x, y, z) => this.world.getBlock(x, y, z))
     )
   }
 
