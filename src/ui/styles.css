@@ -17,7 +17,8 @@ body {
 canvas.game-canvas {
   display: block;
   width: 100%;
-  height: 100%;
+  height: 100vh; /* fallback */
+  height: 100dvh;
 }
 
 .hidden {

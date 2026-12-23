@@ -68,6 +68,8 @@ export class World {
     if (markDirty) {
       this.deltas.set(deltaKey(wx, wy, wz), b)
       this.queueSave()
+      // the changed chunk itself always needs a fresh mesh, not only its neighbors
+      this.markRemesh(cx, cz)
       // remesh neighbors when the change touches a chunk border
       if (lx === 0) this.markRemesh(cx - 1, cz)
       if (lx === CHUNK_SIZE - 1) this.markRemesh(cx + 1, cz)

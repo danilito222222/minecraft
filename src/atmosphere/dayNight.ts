@@ -91,7 +91,7 @@ export function skyState(timeOfDay: number): SkyState {
   const moonIntensity = sunY < 0.1 ? 0.22 * (1 - daylight) : 0
 
   const starOpacity = Math.max(0, 1 - daylight * 2.2)
-  const fogDensity = 0.012 + (1 - daylight) * 0.008
+  const fogDensity = 0.006 + (1 - daylight) * 0.004
 
   return {
     sunDir: sunDirN,
